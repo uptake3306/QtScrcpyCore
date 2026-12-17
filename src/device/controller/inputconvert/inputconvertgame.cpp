@@ -271,26 +271,28 @@ void InputConvertGame::getDelayQueue(const QPointF& start, const QPointF& end,
                                      const double& distanceStep, const double& posStepconst,
                                      quint32 lowestTimer, quint32 highestTimer,
                                      QQueue<QPointF>& queuePos, QQueue<quint32>& queueTimer) {
-    double x1 = start.x();
-    double y1 = start.y();
-    double x2 = end.x();
-    double y2 = end.y();
-
-    double dx=x2-x1;
-    double dy=y2-y1;
-    double e=(fabs(dx)>fabs(dy))?fabs(dx):fabs(dy);
-    e /= distanceStep;
-    dx/=e;
-    dy/=e;
+    // Interpolate both axes together so combined key directions reach the exact
+    // target offset on the last step.
+    QPointF delta = end - start;
+    double maxDelta = qMax(fabs(delta.x()), fabs(delta.y()));
+    int steps = static_cast<int>(maxDelta / distanceStep);
+    if (steps * distanceStep < maxDelta) {
+        ++steps;
+    }
+    if (steps < 1) {
+        steps = 1;
+    }
 
     QQueue<QPointF> queue;
     QQueue<quint32> queue2;
-    for(int i=1;i<=e;i++) {
-        QPointF pos(x1+(QRandomGenerator::global()->bounded(posStepconst*2)-posStepconst), y1+(QRandomGenerator::global()->bounded(posStepconst*2)-posStepconst));
+    for (int i = 1; i <= steps; i++) {
+        QPointF pos = start + delta * (static_cast<double>(i) / steps);
+        if (i < steps) {
+            pos.rx() += QRandomGenerator::global()->bounded(posStepconst * 2) - posStepconst;
+            pos.ry() += QRandomGenerator::global()->bounded(posStepconst * 2) - posStepconst;
+        }
         queue.enqueue(pos);
         queue2.enqueue(QRandomGenerator::global()->bounded(lowestTimer, highestTimer));
-        x1+=dx;
-        y1+=dy;
     }
 
     queuePos = queue;
@@ -374,6 +376,7 @@ void InputConvertGame::processSteerWheel(const KeyMap::KeyMapNode &node, const Q
     if (pressedNum == 1 && flag) {
         m_ctrlSteerWheel.touchKey = from->key();
         int id = attachTouchID(m_ctrlSteerWheel.touchKey);
+        m_ctrlSteerWheel.delayData.currentPos = node.data.steerWheel.centerPos;
         sendTouchDownEvent(id, node.data.steerWheel.centerPos);
 
         getDelayQueue(node.data.steerWheel.centerPos, node.data.steerWheel.centerPos+offset,
