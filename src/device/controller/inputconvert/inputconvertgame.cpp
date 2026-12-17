@@ -152,7 +152,7 @@ void InputConvertGame::loadKeyMap(const QString &json)
 void InputConvertGame::updateSize(const QSize &frameSize, const QSize &showSize)
 {
     if (showSize != m_showSize) {
-        if (m_gameMap && m_keyMap.isValidMouseMoveMap()) {
+        if (m_gameMap && !m_needBackMouseMove && m_keyMap.isValidMouseMoveMap()) {
 #ifdef QT_NO_DEBUG
             // show size change, resize grab cursor
             emit grabCursor(true);
@@ -396,6 +396,9 @@ void InputConvertGame::processKeyClick(const QPointF &clickPos, bool clickTwice,
 {
     if (switchMap && QEvent::KeyRelease == from->type()) {
         m_needBackMouseMove = !m_needBackMouseMove;
+#ifdef QT_NO_DEBUG
+        emit grabCursor(!m_needBackMouseMove);
+#endif
         hideMouseCursor(!m_needBackMouseMove);
     }
 
