@@ -19,7 +19,14 @@ InputConvertGame::InputConvertGame(Controller *controller) : InputConvertNormal(
     connect(m_ctrlSteerWheel.delayData.timer, &QTimer::timeout, this, &InputConvertGame::onSteerWheelTimer);
 }
 
-InputConvertGame::~InputConvertGame() {}
+InputConvertGame::~InputConvertGame()
+{
+    // Restore cursor/grab when the keymap is replaced or the device closes.
+    if (m_gameMap) {
+        emit grabCursor(false);
+    }
+    hideMouseCursor(false);
+}
 
 void InputConvertGame::mouseEvent(const QMouseEvent *from, const QSize &frameSize, const QSize &showSize)
 {
@@ -742,6 +749,10 @@ bool InputConvertGame::switchGameMap()
 
 void InputConvertGame::hideMouseCursor(bool hide)
 {
+    if (hide == m_cursorHidden) {
+        return;
+    }
+    m_cursorHidden = hide;
     if (hide) {
 #ifdef QT_NO_DEBUG
         QGuiApplication::setOverrideCursor(QCursor(Qt::BlankCursor));
