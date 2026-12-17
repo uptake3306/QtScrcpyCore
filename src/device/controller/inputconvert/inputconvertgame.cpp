@@ -288,6 +288,7 @@ int InputConvertGame::attachTouchID(int key)
             return i;
         }
     }
+    qWarning() << "all touch slots occupied, dropping touch for key" << key;
     return -1;
 }
 
@@ -408,8 +409,12 @@ void InputConvertGame::processSteerWheel(const KeyMap::KeyMapNode &node, const Q
             m_ctrlSteerWheel.delayData.queuePos.clear();
         }
 
-        sendTouchUpEvent(getTouchID(m_ctrlSteerWheel.touchKey), m_ctrlSteerWheel.delayData.currentPos);
-        detachTouchID(m_ctrlSteerWheel.touchKey);
+        // getTouchID(unknown) matches free slots (both are 0), so only release
+        // when a steer touch is actually tracked.
+        if (m_ctrlSteerWheel.touchKey != Qt::Key_unknown) {
+            sendTouchUpEvent(getTouchID(m_ctrlSteerWheel.touchKey), m_ctrlSteerWheel.delayData.currentPos);
+            detachTouchID(m_ctrlSteerWheel.touchKey);
+        }
         return;
     }
 
@@ -420,6 +425,12 @@ void InputConvertGame::processSteerWheel(const KeyMap::KeyMapNode &node, const Q
 
     // first press, get key and touch down
     if (pressedNum == 1 && flag) {
+        // A steer press whose release was lost leaves its touch attached; drop
+        // it here so the wheel recovers without an app restart.
+        if (m_ctrlSteerWheel.touchKey != Qt::Key_unknown && getTouchID(m_ctrlSteerWheel.touchKey) != -1) {
+            sendTouchUpEvent(getTouchID(m_ctrlSteerWheel.touchKey), m_ctrlSteerWheel.delayData.currentPos);
+            detachTouchID(m_ctrlSteerWheel.touchKey);
+        }
         m_ctrlSteerWheel.touchKey = from->key();
         int id = attachTouchID(m_ctrlSteerWheel.touchKey);
         m_ctrlSteerWheel.delayData.currentPos = node.data.steerWheel.centerPos;
