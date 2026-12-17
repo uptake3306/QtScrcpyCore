@@ -25,6 +25,7 @@ public:
     {
         return false;
     }
+    virtual void releaseAllTouches() {}
 
 signals:
     void grabCursor(bool grab);

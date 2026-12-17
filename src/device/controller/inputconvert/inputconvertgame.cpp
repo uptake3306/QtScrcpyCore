@@ -70,7 +70,7 @@ void InputConvertGame::keyEvent(const QKeyEvent *from, const QSize &frameSize, c
 {
     // 处理开关按键
     if (m_keyMap.isSwitchOnKeyboard() && m_keyMap.getSwitchKey() == from->key()) {
-        if (QEvent::KeyPress != from->type()) {
+        if (QEvent::KeyPress != from->type() || from->isAutoRepeat()) {
             return;
         }
         if (!switchGameMap()) {
@@ -156,6 +156,44 @@ void InputConvertGame::loadKeyMap(const QString &json)
     m_keyMap.loadKeyMap(json);
 }
 
+void InputConvertGame::releaseAllTouches()
+{
+    // Release anything still held so switching keymap/mode or reloading a
+    // keymap doesn't leave touches stuck down on the device.
+    if (m_ctrlSteerWheel.delayData.timer) {
+        m_ctrlSteerWheel.delayData.timer->stop();
+    }
+    m_ctrlSteerWheel.delayData.queuePos.clear();
+    m_ctrlSteerWheel.delayData.queueTimer.clear();
+    m_ctrlSteerWheel.delayData.currentPos = QPointF();
+    m_ctrlSteerWheel.delayData.pressedNum = 0;
+    m_ctrlSteerWheel.touchKey = Qt::Key_unknown;
+    m_ctrlSteerWheel.pressedUp = false;
+    m_ctrlSteerWheel.pressedDown = false;
+    m_ctrlSteerWheel.pressedLeft = false;
+    m_ctrlSteerWheel.pressedRight = false;
+
+    if (m_dragDelayData.timer) {
+        m_dragDelayData.timer->stop();
+        delete m_dragDelayData.timer;
+        m_dragDelayData.timer = nullptr;
+    }
+    m_dragDelayData.queuePos.clear();
+    m_dragDelayData.queueTimer.clear();
+    m_dragDelayData.currentPos = QPointF();
+    m_dragDelayData.pressKey = 0;
+
+    mouseMoveStopTouch();
+    stopMouseMoveTimer();
+
+    for (int i = 0; i < MULTI_TOUCH_MAX_NUM; i++) {
+        if (m_multiTouchID[i] != 0) {
+            sendTouchUpEvent(i, m_touchPos[i]);
+            m_multiTouchID[i] = 0;
+        }
+    }
+}
+
 void InputConvertGame::updateSize(const QSize &frameSize, const QSize &showSize)
 {
     if (showSize != m_showSize) {
@@ -191,6 +229,7 @@ void InputConvertGame::sendTouchEvent(int id, QPointF pos, AndroidMotioneventAct
         Q_ASSERT(0);
         return;
     }
+    m_touchPos[id] = pos;
     //qDebug() << "id:" << id << " pos:" << pos << " action" << action;
     ControlMsg *controlMsg = new ControlMsg(ControlMsg::CMT_INJECT_TOUCH);
     if (!controlMsg) {
@@ -727,6 +766,7 @@ void InputConvertGame::stopMouseMoveTimer()
 
 bool InputConvertGame::switchGameMap()
 {
+    releaseAllTouches();
     m_gameMap = !m_gameMap;
     qInfo() << QString("current keymap mode: %1").arg(m_gameMap ? "custom" : "normal");
 

@@ -21,6 +21,7 @@ public:
     virtual bool isCurrentCustomKeymap();
 
     void loadKeyMap(const QString &json);
+    void releaseAllTouches() override;
 
 protected:
     void updateSize(const QSize &frameSize, const QSize &showSize);
@@ -84,6 +85,7 @@ private:
     bool m_needBackMouseMove = false;
     bool m_cursorHidden = false;
     int m_multiTouchID[MULTI_TOUCH_MAX_NUM] = { 0 };
+    QPointF m_touchPos[MULTI_TOUCH_MAX_NUM];
     KeyMap m_keyMap;
 
     bool m_processMouseMove = true;
