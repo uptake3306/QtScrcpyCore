@@ -373,38 +373,45 @@ void KeyMap::makeReverseMap()
 {
     m_rmapKey.clear();
     m_rmapMouse.clear();
+    // Duplicate keys in the keymap file shadow each other in a QMultiHash;
+    // keep the first so runtime matches the node the keymap editor shows.
+    auto insertFirst = [](QMultiHash<int, KeyMapNode *> &m, int key, KeyMapNode *node) {
+        if (!m.contains(key)) {
+            m.insert(key, node);
+        }
+    };
     for (int i = 0; i < m_keyMapNodes.size(); ++i) {
         auto &node = m_keyMapNodes[i];
         switch (node.type) {
         case KMT_CLICK: {
             QMultiHash<int, KeyMapNode *> &m = node.data.click.keyNode.type == AT_KEY ? m_rmapKey : m_rmapMouse;
-            m.insert(node.data.click.keyNode.key, &node);
+            insertFirst(m, node.data.click.keyNode.key, &node);
         } break;
         case KMT_CLICK_TWICE: {
             QMultiHash<int, KeyMapNode *> &m = node.data.clickTwice.keyNode.type == AT_KEY ? m_rmapKey : m_rmapMouse;
-            m.insert(node.data.clickTwice.keyNode.key, &node);
+            insertFirst(m, node.data.clickTwice.keyNode.key, &node);
         } break;
         case KMT_CLICK_MULTI: {
             QMultiHash<int, KeyMapNode *> &m = node.data.clickMulti.keyNode.type == AT_KEY ? m_rmapKey : m_rmapMouse;
-            m.insert(node.data.clickMulti.keyNode.key, &node);
+            insertFirst(m, node.data.clickMulti.keyNode.key, &node);
         } break;
         case KMT_STEER_WHEEL: {
             QMultiHash<int, KeyMapNode *> &ml = node.data.steerWheel.left.type == AT_KEY ? m_rmapKey : m_rmapMouse;
-            ml.insert(node.data.steerWheel.left.key, &node);
+            insertFirst(ml, node.data.steerWheel.left.key, &node);
             QMultiHash<int, KeyMapNode *> &mr = node.data.steerWheel.right.type == AT_KEY ? m_rmapKey : m_rmapMouse;
-            mr.insert(node.data.steerWheel.right.key, &node);
+            insertFirst(mr, node.data.steerWheel.right.key, &node);
             QMultiHash<int, KeyMapNode *> &mu = node.data.steerWheel.up.type == AT_KEY ? m_rmapKey : m_rmapMouse;
-            mu.insert(node.data.steerWheel.up.key, &node);
+            insertFirst(mu, node.data.steerWheel.up.key, &node);
             QMultiHash<int, KeyMapNode *> &md = node.data.steerWheel.down.type == AT_KEY ? m_rmapKey : m_rmapMouse;
-            md.insert(node.data.steerWheel.down.key, &node);
+            insertFirst(md, node.data.steerWheel.down.key, &node);
         } break;
         case KMT_DRAG: {
             QMultiHash<int, KeyMapNode *> &m = node.data.drag.keyNode.type == AT_KEY ? m_rmapKey : m_rmapMouse;
-            m.insert(node.data.drag.keyNode.key, &node);
+            insertFirst(m, node.data.drag.keyNode.key, &node);
         } break;
         case KMT_ANDROID_KEY: {
             QMultiHash<int, KeyMapNode *> &m = node.data.androidKey.keyNode.type == AT_KEY ? m_rmapKey : m_rmapMouse;
-            m.insert(node.data.androidKey.keyNode.key, &node);
+            insertFirst(m, node.data.androidKey.keyNode.key, &node);
         } break;
         default:
             break;
