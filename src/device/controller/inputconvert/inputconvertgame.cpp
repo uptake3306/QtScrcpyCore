@@ -13,7 +13,18 @@
 
 #define CURSOR_POS_CHECK 50
 
+// Steer wheel animation. The touch events are injected asynchronously, so a
+// high rate only piles up a backlog in the device input queue (the up event
+// then reaches the game very late). Keep the rate close to the game frame
+// rate and use few steps to reach the target offset.
+#define STEER_DISTANCE_STEP 0.03
+#define STEER_MIN_TIMER 12
+#define STEER_MAX_TIMER 18
+
 InputConvertGame::InputConvertGame(Controller *controller) : InputConvertNormal(controller) {
+    for (int i = 0; i < MULTI_TOUCH_MAX_NUM; i++) {
+        m_lastTouchPos[i] = QPoint(-1, -1);
+    }
     m_ctrlSteerWheel.delayData.timer = new QTimer(this);
     m_ctrlSteerWheel.delayData.timer->setSingleShot(true);
     connect(m_ctrlSteerWheel.delayData.timer, &QTimer::timeout, this, &InputConvertGame::onSteerWheelTimer);
@@ -165,10 +176,10 @@ void InputConvertGame::releaseAllTouches()
     }
     m_ctrlSteerWheel.delayData.queuePos.clear();
     m_ctrlSteerWheel.delayData.queueTimer.clear();
-    m_ctrlSteerWheel.delayData.currentPos = QPointF();
     m_ctrlSteerWheel.delayData.pressedNum = 0;
-    m_ctrlSteerWheel.touchKey = Qt::Key_unknown;
-    m_ctrlSteerWheel.slotId = -1;
+    // lift the steer finger from the center of the joystick
+    releaseSteerTouch();
+    m_ctrlSteerWheel.delayData.currentPos = QPointF();
     m_ctrlSteerWheel.pressedUp = false;
     m_ctrlSteerWheel.pressedDown = false;
     m_ctrlSteerWheel.pressedLeft = false;
@@ -226,24 +237,24 @@ void InputConvertGame::sendTouchUpEvent(int id, QPointF pos)
 
 void InputConvertGame::sendTouchEvent(int id, QPointF pos, AndroidMotioneventAction action)
 {
-    if (0 > id || MULTI_TOUCH_MAX_NUM - 1 < id) {
-        Q_ASSERT(0);
+    if (id < 0 || MULTI_TOUCH_MAX_NUM - 1 < id) {
+        qWarning() << "invalid touch id" << id;
         return;
     }
     m_touchPos[id] = pos;
     //qDebug() << "id:" << id << " pos:" << pos << " action" << action;
+
+    QPoint absolutePos = calcFrameAbsolutePos(pos).toPoint();
+    // Only skip a move when this very touch did not move since its last event.
+    if (AMOTION_EVENT_ACTION_MOVE == action && m_lastTouchPos[id] == absolutePos) {
+        return;
+    }
+    m_lastTouchPos[id] = absolutePos;
+
     ControlMsg *controlMsg = new ControlMsg(ControlMsg::CMT_INJECT_TOUCH);
     if (!controlMsg) {
         return;
     }
-
-    QPoint absolutePos = calcFrameAbsolutePos(pos).toPoint();
-    static QPoint lastAbsolutePos = absolutePos;
-    if (AMOTION_EVENT_ACTION_MOVE == action && lastAbsolutePos == absolutePos) {
-        delete controlMsg;
-        return;
-    }
-    lastAbsolutePos = absolutePos;
 
     controlMsg->setInjectTouchMsgData(
         static_cast<quint64>(id),
@@ -335,7 +346,7 @@ void InputConvertGame::getDelayQueue(const QPointF& start, const QPointF& end,
     QQueue<quint32> queue2;
     for (int i = 1; i <= steps; i++) {
         QPointF pos = start + delta * (static_cast<double>(i) / steps);
-        if (i < steps) {
+        if (i < steps && posStepconst > 0) {
             pos.rx() += QRandomGenerator::global()->bounded(posStepconst * 2) - posStepconst;
             pos.ry() += QRandomGenerator::global()->bounded(posStepconst * 2) - posStepconst;
         }
@@ -352,19 +363,39 @@ void InputConvertGame::onSteerWheelTimer() {
         return;
     }
     int id = m_ctrlSteerWheel.slotId;
+    if (id == -1) {
+        // the finger was lifted while the animation was still pending
+        m_ctrlSteerWheel.delayData.queuePos.clear();
+        m_ctrlSteerWheel.delayData.queueTimer.clear();
+        return;
+    }
     m_ctrlSteerWheel.delayData.currentPos = m_ctrlSteerWheel.delayData.queuePos.dequeue();
     sendTouchMoveEvent(id, m_ctrlSteerWheel.delayData.currentPos);
 
     if(m_ctrlSteerWheel.delayData.queuePos.empty() && m_ctrlSteerWheel.delayData.pressedNum == 0) {
-        sendTouchUpEvent(id, m_ctrlSteerWheel.delayData.currentPos);
-        detachTouchID(m_ctrlSteerWheel.touchKey);
-        m_ctrlSteerWheel.slotId = -1;
+        releaseSteerTouch();
         return;
     }
 
     if(!m_ctrlSteerWheel.delayData.queuePos.empty()) {
         m_ctrlSteerWheel.delayData.timer->start(m_ctrlSteerWheel.delayData.queueTimer.dequeue());
     }
+}
+
+void InputConvertGame::releaseSteerTouch()
+{
+    if (m_ctrlSteerWheel.slotId == -1) {
+        return;
+    }
+    int id = m_ctrlSteerWheel.slotId;
+    // Move back to the center before lifting the finger: the stick is centered
+    // even if the game ignores an up event delivered outside of the joystick
+    // area (or an up event it did not get at all).
+    sendTouchMoveEvent(id, m_ctrlSteerWheel.centerPos);
+    sendTouchUpEvent(id, m_ctrlSteerWheel.centerPos);
+    detachTouchID(m_ctrlSteerWheel.touchKey);
+    m_ctrlSteerWheel.slotId = -1;
+    m_ctrlSteerWheel.touchKey = Qt::Key_unknown;
 }
 
 void InputConvertGame::processSteerWheel(const KeyMap::KeyMapNode &node, const QKeyEvent *from)
@@ -403,21 +434,12 @@ void InputConvertGame::processSteerWheel(const KeyMap::KeyMapNode &node, const Q
     }
     m_ctrlSteerWheel.delayData.pressedNum = pressedNum;
 
-    // last key release and timer no active, active timer to detouch
+    // all direction keys released: stop the animation and lift the finger
     if (pressedNum == 0) {
-        if (m_ctrlSteerWheel.delayData.timer->isActive()) {
-            m_ctrlSteerWheel.delayData.timer->stop();
-            m_ctrlSteerWheel.delayData.queueTimer.clear();
-            m_ctrlSteerWheel.delayData.queuePos.clear();
-        }
-
-        // Release through the remembered slot id; getTouchID lookups can miss
-        // (unknown key matches free slots) and would leave the touch held.
-        if (m_ctrlSteerWheel.slotId != -1) {
-            sendTouchUpEvent(m_ctrlSteerWheel.slotId, m_ctrlSteerWheel.delayData.currentPos);
-            detachTouchID(m_ctrlSteerWheel.touchKey);
-            m_ctrlSteerWheel.slotId = -1;
-        }
+        m_ctrlSteerWheel.delayData.timer->stop();
+        m_ctrlSteerWheel.delayData.queueTimer.clear();
+        m_ctrlSteerWheel.delayData.queuePos.clear();
+        releaseSteerTouch();
         return;
     }
 
@@ -430,24 +452,26 @@ void InputConvertGame::processSteerWheel(const KeyMap::KeyMapNode &node, const Q
     if (pressedNum == 1 && flag) {
         // A steer press whose release was lost leaves its touch attached; drop
         // it here so the wheel recovers without an app restart.
-        if (m_ctrlSteerWheel.slotId != -1) {
-            sendTouchUpEvent(m_ctrlSteerWheel.slotId, m_ctrlSteerWheel.delayData.currentPos);
-            detachTouchID(m_ctrlSteerWheel.touchKey);
-            m_ctrlSteerWheel.slotId = -1;
-        }
+        releaseSteerTouch();
         m_ctrlSteerWheel.touchKey = from->key();
         int id = attachTouchID(m_ctrlSteerWheel.touchKey);
+        if (id == -1) {
+            // no free touch slot, the steer wheel cannot be used
+            m_ctrlSteerWheel.touchKey = Qt::Key_unknown;
+            return;
+        }
         m_ctrlSteerWheel.slotId = id;
-        m_ctrlSteerWheel.delayData.currentPos = node.data.steerWheel.centerPos;
-        sendTouchDownEvent(id, node.data.steerWheel.centerPos);
+        m_ctrlSteerWheel.centerPos = node.data.steerWheel.centerPos;
+        m_ctrlSteerWheel.delayData.currentPos = m_ctrlSteerWheel.centerPos;
+        sendTouchDownEvent(id, m_ctrlSteerWheel.centerPos);
 
-        getDelayQueue(node.data.steerWheel.centerPos, node.data.steerWheel.centerPos+offset,
-                      0.01f, 0.002f, 2, 8,
+        getDelayQueue(m_ctrlSteerWheel.centerPos, m_ctrlSteerWheel.centerPos+offset,
+                      STEER_DISTANCE_STEP, 0.0, STEER_MIN_TIMER, STEER_MAX_TIMER,
                       m_ctrlSteerWheel.delayData.queuePos,
                       m_ctrlSteerWheel.delayData.queueTimer);
     } else {
-        getDelayQueue(m_ctrlSteerWheel.delayData.currentPos, node.data.steerWheel.centerPos+offset,
-                      0.01f, 0.002f, 2, 8,
+        getDelayQueue(m_ctrlSteerWheel.delayData.currentPos, m_ctrlSteerWheel.centerPos+offset,
+                      STEER_DISTANCE_STEP, 0.0, STEER_MIN_TIMER, STEER_MAX_TIMER,
                       m_ctrlSteerWheel.delayData.queuePos,
                       m_ctrlSteerWheel.delayData.queueTimer);
     }

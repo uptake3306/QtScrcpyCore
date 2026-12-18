@@ -40,6 +40,7 @@ protected:
 
     // steer wheel
     void processSteerWheel(const KeyMap::KeyMapNode &node, const QKeyEvent *from);
+    void releaseSteerTouch();
 
     // click
     void processKeyClick(const QPointF &clickPos, bool clickTwice, bool switchMap, const QKeyEvent *from);
@@ -86,6 +87,8 @@ private:
     bool m_cursorHidden = false;
     int m_multiTouchID[MULTI_TOUCH_MAX_NUM] = { 0 };
     QPointF m_touchPos[MULTI_TOUCH_MAX_NUM];
+    // last position sent for each touch slot, to skip redundant move events
+    QPoint m_lastTouchPos[MULTI_TOUCH_MAX_NUM];
     KeyMap m_keyMap;
 
     bool m_processMouseMove = true;
@@ -97,6 +100,8 @@ private:
         int touchKey = Qt::Key_unknown;
         // slot the current steer touch lives in; -1 when none is held
         int slotId = -1;
+        // center of the joystick, the finger is lifted from there
+        QPointF centerPos;
         bool pressedUp = false;
         bool pressedDown = false;
         bool pressedLeft = false;
