@@ -95,6 +95,8 @@ private:
     {
         // the first key pressed
         int touchKey = Qt::Key_unknown;
+        // slot the current steer touch lives in; -1 when none is held
+        int slotId = -1;
         bool pressedUp = false;
         bool pressedDown = false;
         bool pressedLeft = false;
